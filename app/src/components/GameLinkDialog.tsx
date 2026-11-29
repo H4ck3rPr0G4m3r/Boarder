@@ -1,13 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowsClockwise, Check, GameController, X } from "@phosphor-icons/react";
 import { api, type RunningApp } from "../lib/api";
-import { attempt, useApp } from "../lib/store";
+import { NO_BOARDS, attempt, useApp } from "../lib/store";
 import { Button, IconButton, Modal, TextInput } from "./ui";
 
 /** Picks the games (executables) that make a board live when they are in the foreground. */
 export function GameLinkDialog({ boardId, onClose }: { boardId: string; onClose: () => void }) {
-  const board = useApp((s) => s.snap?.boards.find((b) => b.id === boardId));
-  const others = useApp((s) => s.snap?.boards.filter((b) => b.id !== boardId) ?? []);
+  // Select the stored array and derive from it: a selector that returns a new array on
+  // every read (e.g. .filter) makes zustand re-render forever and blanks the window.
+  const boards = useApp((s) => s.snap?.boards ?? NO_BOARDS);
+  const board = boards.find((b) => b.id === boardId);
+  const others = useMemo(() => boards.filter((b) => b.id !== boardId), [boards, boardId]);
   const [apps, setApps] = useState<RunningApp[] | null>(null);
   const [games, setGames] = useState<string[]>(board?.games ?? []);
   const [manual, setManual] = useState("");

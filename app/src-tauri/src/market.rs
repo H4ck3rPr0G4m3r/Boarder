@@ -159,7 +159,10 @@ async fn myinstants(client: &reqwest::Client, query: &str, page: u32) -> Result<
     if items.is_empty() && !html.contains("instants") {
         return Err("MyInstants changed its page layout; its results are unavailable for now.".into());
     }
-    let more = items.len() >= 30 && html.contains("page=");
+    // The pages load more with JavaScript and carry no "next" link; a full page (36 per page)
+    // means there may be more. Past the end the site answers 404 (handled above) or an
+    // empty page.
+    let more = items.len() >= 30;
     Ok((items, more))
 }
 

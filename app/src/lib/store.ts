@@ -41,6 +41,10 @@ type Store = {
   nextImport: () => void;
 };
 
+/** Stable fallbacks for selectors: a new [] per read makes zustand re-render forever. */
+export const NO_SOUNDS: Sound[] = [];
+export const NO_BOARDS: Board[] = [];
+
 let toastId = 0;
 /** The setup guide opens by itself once per session at most. */
 let setupOffered = false;
