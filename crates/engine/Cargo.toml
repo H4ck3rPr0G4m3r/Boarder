@@ -2,7 +2,7 @@
 name = "boarder-engine"
 description = "Boarder audio engine: mic passthrough, sound mixer, decoding, hotkeys"
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 version.workspace = true
 
 [dependencies]

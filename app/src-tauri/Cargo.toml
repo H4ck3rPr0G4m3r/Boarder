@@ -2,7 +2,7 @@
 name = "boarder"
 description = "Boarder: a free, light soundboard"
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 version.workspace = true
 
 [build-dependencies]
