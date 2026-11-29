@@ -1,0 +1,13 @@
+[workspace]
+resolver = "3"
+members = ["crates/engine", "app/src-tauri"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+version = "0.1.0"
+
+[profile.release]
+debug = "line-tables-only"
+# Audio callbacks catch panics and rebuild their stream; that needs unwinding.
+panic = "unwind"

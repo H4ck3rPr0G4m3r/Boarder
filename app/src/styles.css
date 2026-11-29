@@ -1,0 +1,170 @@
+@import "tailwindcss";
+
+/*
+ * Dark only, on purpose: Boarder lives next to games and Discord.
+ * Same family as BettrFTHR (neutrals, Geist, one accent) with its own accent: orange.
+ * Shape rule: controls 6px (radius-ctl), pads/panels 10px (radius-card), keycaps 7px.
+ * Orange = sound / action. Amber = warning. Red = broken device only.
+ */
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+
+  --color-bg: #0d0e10;
+  --color-panel: #121316;
+  --color-raised: #18191d;
+  --color-hover: #1f2025;
+  --color-line: #24262b;
+  --color-line-strong: #33353c;
+  --color-fg: #ecedef;
+  --color-muted: #a0a3aa;
+  --color-faint: #6c6f77;
+  --color-accent: #ff7a45;
+  --color-accent-dim: #e0612e;
+  --color-accent-ink: #160903;
+  --color-warn: #f5b84a;
+  --color-bad: #ff5a5f;
+
+  --radius-ctl: 6px;
+  --radius-card: 10px;
+  --radius-cap: 7px;
+
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  overflow: clip;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  color-scheme: dark;
+}
+
+input,
+textarea {
+  user-select: text;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+button {
+  cursor: default;
+}
+
+/* Thin, quiet scrollbars. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #33353c transparent;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keycap: a little physical depth. Bound keys get an accent edge. */
+.cap {
+  border-radius: var(--radius-cap);
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  box-shadow: inset 0 -2px 0 var(--color-line);
+}
+.cap-bound {
+  background: var(--color-raised);
+  border-color: var(--color-line-strong);
+  box-shadow: inset 0 -2px 0 var(--color-accent);
+}
+
+/* Range input styled as a thin track with a solid thumb. */
+input[type="range"].slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  background: transparent;
+  cursor: default;
+}
+input[type="range"].slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--color-fg) 0,
+    var(--color-fg) var(--fill, 50%),
+    var(--color-line-strong) var(--fill, 50%)
+  );
+}
+input[type="range"].slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--color-fg);
+  border: 2px solid var(--color-bg);
+  transition: transform 120ms var(--ease-out-quint);
+}
+input[type="range"].slider:active::-webkit-slider-thumb {
+  transform: scale(1.2);
+}
+
+select.select {
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--color-muted) 50%),
+    linear-gradient(135deg, var(--color-muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 15px) 50%,
+    calc(100% - 10px) 50%;
+  background-size:
+    5px 5px,
+    5px 5px;
+  background-repeat: no-repeat;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.anim-toast {
+  animation: toast-in 220ms var(--ease-out-quint);
+}
+.anim-pop {
+  animation: pop-in 180ms var(--ease-out-quint);
+}
+.anim-fade {
+  animation: fade-in 160ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
