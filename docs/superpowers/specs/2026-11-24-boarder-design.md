@@ -270,3 +270,25 @@ auto-updater in v1. *(My calls.)*
   it on freesound.org.)
 - Test strategy (engine mixer and decoder are the priority for automated tests).
 - Icon and app branding beyond the accent colour.
+
+## Implementation notes (v0.1)
+
+Where the build deviates from or settles points of this design:
+
+- **Resampling:** `rubato` was dropped. Real-time paths (device rate conversion, mic drift
+  correction) use a small streaming 4-point Hermite resampler whose ratio can change every
+  block; imports use an offline windowed-sinc resampler. Both are in `crates/engine/src/resample.rs`
+  with tests (tone accuracy, fixed delay).
+- **Storage format:** every sound is stored as 48 kHz 16-bit stereo WAV. Playback never
+  decodes or resamples, and streaming the tail of long sounds is a plain file read.
+- **Drift control:** the mic ring is held near one mic callback + one output block + 2 ms by
+  nudging the resampler ratio (max ±0.5%); a 4x overfill drops the excess at once; an
+  underrun re-primes the cushion. Tested with a mic running 0.3% fast for 60 s.
+- **MP4 tracks:** Symphonia exposes every audio track of a BettrFTHR clip; track names come
+  from the MP4 `hdlr` boxes (a tiny box walker in `decode.rs`). Verified on a real clip
+  (Mix, Game, Mic).
+- **Stream errors:** xruns and default-device route changes are logged, not treated as
+  failures; everything else rebuilds the stream.
+- **Tauri** is pinned to 2.12 (2.13 conflicts with the dialog plugin's GTK dependency).
+- **Clicking a board makes it live** (what you see is what your hotkeys play).
+- `BOARDER_DATA_DIR` overrides the data folder (test runs).
