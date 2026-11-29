@@ -48,6 +48,9 @@ pub struct Params {
     pub call_sounds: AtomicF32,
     pub monitor: AtomicF32,
     pub mic_muted: AtomicBool,
+    /// Push-to-talk done by Boarder: the mic only passes while `mic_open` is set.
+    pub mic_gate: AtomicBool,
+    pub mic_open: AtomicBool,
 }
 
 impl Default for Params {
@@ -57,6 +60,8 @@ impl Default for Params {
             call_sounds: AtomicF32::new(0.8),
             monitor: AtomicF32::new(0.6),
             mic_muted: AtomicBool::new(false),
+            mic_gate: AtomicBool::new(false),
+            mic_open: AtomicBool::new(false),
         }
     }
 }
@@ -268,6 +273,8 @@ pub struct MicReader {
     primed: bool,
     underrun: bool,
     mono: Vec<f32>,
+    /// Gain applied at the end of the last block; changes ramp over one block (no clicks).
+    gain: f32,
 }
 
 impl MicReader {
@@ -281,6 +288,7 @@ impl MicReader {
             primed: false,
             underrun: false,
             mono: vec![0.0; 4096],
+            gain: 0.0,
         }
     }
 
@@ -357,11 +365,14 @@ impl MicReader {
         if self.underrun {
             self.primed = false; // rebuild the cushion before continuing
         }
-        for (frame, &s) in out.chunks_exact_mut(2).zip(mono.iter()) {
-            let v = s * gain;
+        let from = self.gain;
+        let step = (gain - from) / frames.max(1) as f32;
+        for (i, (frame, &s)) in out.chunks_exact_mut(2).zip(mono.iter()).enumerate() {
+            let v = s * (from + step * (i + 1) as f32);
             frame[0] += v;
             frame[1] += v;
         }
+        self.gain = gain;
     }
 }
 
@@ -404,7 +415,8 @@ impl OutputGraph {
             let sound_gain = if *is_call { params.call_sounds.get() } else { params.monitor.get() };
             player.mix(buf, sound_gain);
             if let Some(mic) = mic.as_mut() {
-                let g = if params.mic_muted.load(Relaxed) { 0.0 } else { params.mic_gain.get() };
+                let closed = params.mic_gate.load(Relaxed) && !params.mic_open.load(Relaxed);
+                let g = if params.mic_muted.load(Relaxed) || closed { 0.0 } else { params.mic_gain.get() };
                 mic.mix(buf, g);
             }
             let mut peak = 0f32;

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { comboParts, captureHotkey } from "../lib/keys";
+import { api } from "../lib/api";
 
 type BtnVariant = "primary" | "subtle" | "ghost" | "danger";
 
@@ -195,6 +196,30 @@ export function HotkeyInput({
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLButtonElement>(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const listeningRef = useRef(listening);
+  listeningRef.current = listening;
+
+  // Mouse side buttons: the web view uses them for back/forward and may never report them,
+  // so Rust watches for a physical press while this field is listening.
+  useEffect(() => {
+    if (!listening || !allowMouse) return;
+    api.captureSideButton().then(
+      (b) => {
+        if (b && listeningRef.current) {
+          onChangeRef.current(b);
+          setError(null);
+          setListening(false);
+        }
+      },
+      () => {},
+    );
+    return () => {
+      api.cancelCapture().catch(() => {});
+    };
+  }, [listening, allowMouse]);
+
   useEffect(() => {
     if (!listening) return;
     const key = (e: KeyboardEvent) => {
@@ -212,20 +237,22 @@ export function HotkeyInput({
       setError(null);
       setListening(false);
     };
+    // Fallback if the web view does report a side button (Rust usually swallows it first).
     const mouse = (e: MouseEvent) => {
       if (!allowMouse || (e.button !== 3 && e.button !== 4)) return;
       e.preventDefault();
+      e.stopPropagation();
       onChange(e.button === 3 ? "Mouse4" : "Mouse5");
       setListening(false);
     };
     const blur = () => setListening(false);
     window.addEventListener("keydown", key, true);
-    window.addEventListener("mouseup", mouse, true);
+    window.addEventListener("mousedown", mouse, true);
     const el = ref.current;
     el?.addEventListener("blur", blur);
     return () => {
       window.removeEventListener("keydown", key, true);
-      window.removeEventListener("mouseup", mouse, true);
+      window.removeEventListener("mousedown", mouse, true);
       el?.removeEventListener("blur", blur);
     };
   }, [listening, allowPlain, allowMouse, onChange]);

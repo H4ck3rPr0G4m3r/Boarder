@@ -26,6 +26,18 @@ impl Default for GlobalKeys {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PttMode {
+    /// Boarder presses the voice app's push-to-talk key while a sound plays. Works with
+    /// Discord; games with kernel anti-cheat (Valorant) ignore simulated input.
+    #[default]
+    Press,
+    /// The voice app runs on open mic / voice activity; Boarder passes the real mic only
+    /// while the key is physically held. Sounds always go through. Works in every game.
+    Gate,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -35,8 +47,9 @@ pub struct Settings {
     pub call_volume: f32,
     pub monitor_volume: f32,
     pub keys: GlobalKeys,
-    /// Push-to-talk helper: hold this key while a sound plays.
+    /// Push-to-talk support (see [`PttMode`]).
     pub ptt_enabled: bool,
+    pub ptt_mode: PttMode,
     pub ptt_key: Option<String>,
     /// Personal Freesound API key (overrides the built-in one).
     pub freesound_key: Option<String>,
@@ -55,6 +68,7 @@ impl Default for Settings {
             monitor_volume: 0.6,
             keys: GlobalKeys::default(),
             ptt_enabled: false,
+            ptt_mode: PttMode::Press,
             ptt_key: None,
             freesound_key: None,
             start_with_windows: true,
