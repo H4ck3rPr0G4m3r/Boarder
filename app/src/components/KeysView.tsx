@@ -4,7 +4,7 @@ import { api, type Board, type Sound } from "../lib/api";
 import { beginDrag, useDrag } from "../lib/drag";
 import { dur } from "../lib/format";
 import { MAIN_ROWS, bindableName, comboFor, layerOf, useKeyLabels, type KeyDef } from "../lib/keys";
-import { attempt, useApp, useLiveBoard, useSoundMap, type Layer } from "../lib/store";
+import { NO_SOUNDS, attempt, useApp, useLiveBoard, useSoundMap, type Layer } from "../lib/store";
 import { BoardHeader } from "./PadsView";
 import { GameLinkDialog } from "./GameLinkDialog";
 import { SoundChooser } from "./SoundChooser";
@@ -273,7 +273,7 @@ function KeyCap({
 }
 
 function LibraryDrawer({ board }: { board: Board }) {
-  const all = useApp((s) => s.snap?.sounds ?? []);
+  const all = useApp((s) => s.snap?.sounds ?? NO_SOUNDS);
   const [tab, setTab] = useState<"unbound" | "all">("unbound");
   const [q, setQ] = useState("");
   const boundIds = useMemo(() => new Set(Object.values(board.keys)), [board.keys]);

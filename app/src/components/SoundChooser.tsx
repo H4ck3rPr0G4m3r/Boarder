@@ -2,12 +2,12 @@ import { useMemo, useState } from "react";
 import { MagnifyingGlass, Play, X } from "@phosphor-icons/react";
 import { api } from "../lib/api";
 import { dur } from "../lib/format";
-import { useApp, useLiveBoard } from "../lib/store";
+import { NO_SOUNDS, useApp, useLiveBoard } from "../lib/store";
 import { IconButton, Kbd, Modal, TextInput } from "./ui";
 
 /** Pick one sound (for a key). This board's sounds first, then the rest of the library. */
 export function SoundChooser({ title, onPick, onClose }: { title: string; onPick: (id: string) => void; onClose: () => void }) {
-  const sounds = useApp((s) => s.snap?.sounds ?? []);
+  const sounds = useApp((s) => s.snap?.sounds ?? NO_SOUNDS);
   const board = useLiveBoard();
   const [q, setQ] = useState("");
   const keyOf = useMemo(() => new Map(Object.entries(board?.keys ?? {}).map(([k, v]) => [v, k])), [board]);

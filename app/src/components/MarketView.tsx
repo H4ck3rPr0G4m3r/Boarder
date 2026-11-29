@@ -16,21 +16,28 @@ export function MarketView() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState<"new" | "more" | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [moreFailed, setMoreFailed] = useState(false);
   const seq = useRef(0);
   const input = useRef<HTMLInputElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const sentinel = useRef<HTMLDivElement>(null);
 
   const run = async (q: string, p: number) => {
     const n = ++seq.current;
     setLoading(p === 1 ? "new" : "more");
     setFailed(null);
+    setMoreFailed(false);
     try {
       const r = await api.marketSearch(q, p);
       if (n !== seq.current) return;
       setShown(q);
       setPage(p);
+      if (p === 1) scroller.current?.scrollTo({ top: 0 });
       setRes((prev) => (p === 1 || !prev ? r : { ...r, items: dedupe([...prev.items, ...r.items]) }));
     } catch (e) {
-      if (n === seq.current) setFailed(errorText(e));
+      if (n !== seq.current) return;
+      if (p === 1) setFailed(errorText(e));
+      else setMoreFailed(true); // keep what is loaded; offer a retry at the bottom
     } finally {
       if (n === seq.current) setLoading(null);
     }
@@ -43,6 +50,21 @@ export function MarketView() {
       api.stopPreview().catch(() => {});
     };
   }, []);
+
+  // Infinite scroll: load the next page when the end of the list comes within ~800 px.
+  // Not after a failed page (that would retry in a loop); the user retries from the button.
+  const canLoadMore = !!res?.has_more && !loading && !moreFailed;
+  useEffect(() => {
+    const root = scroller.current;
+    const end = sentinel.current;
+    if (!root || !end || !canLoadMore) return;
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && run(shown, page + 1), {
+      root,
+      rootMargin: "0px 0px 800px 0px",
+    });
+    io.observe(end);
+    return () => io.disconnect();
+  }, [canLoadMore, shown, page]);
 
   const fsNeedsKey = res?.errors.find((e) => e.needs_key);
   const hardErrors = res?.errors.filter((e) => !e.needs_key) ?? [];
@@ -84,7 +106,7 @@ export function MarketView() {
         </form>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
         <div className="mb-3 flex min-h-5 flex-wrap items-center gap-x-4 gap-y-1">
           <span className="text-[12px] font-medium text-faint">
             {loading === "new" ? "Searching…" : shown ? `Results for “${shown}”` : "Trending on MyInstants"}
@@ -122,14 +144,22 @@ export function MarketView() {
           </div>
         )}
 
-        {res?.has_more && loading !== "new" && (
-          <div className="mt-4 flex justify-center">
-            <Button onClick={() => run(shown, page + 1)} disabled={loading === "more"}>
-              {loading === "more" ? <CircleNotch size={15} className="animate-spin" /> : null}
-              More results
-            </Button>
+        {loading === "more" && (
+          <div className="mt-1.5">
+            <Skeleton count={4} />
           </div>
         )}
+        {moreFailed && (
+          <div className="mt-4 flex items-center justify-center gap-3 text-muted">
+            <Warning size={15} className="text-warn" />
+            Couldn't load more sounds.
+            <Button onClick={() => run(shown, page + 1)}>Try again</Button>
+          </div>
+        )}
+        {res && res.items.length > 0 && !res.has_more && !loading && (
+          <p className="mt-6 text-center text-[12px] text-faint">That's everything{shown ? ` for “${shown}”` : ""}.</p>
+        )}
+        <div ref={sentinel} aria-hidden className="h-px" />
       </div>
     </div>
   );
@@ -268,10 +298,10 @@ function Row({ item }: { item: MarketItem }) {
   );
 }
 
-function Skeleton() {
+function Skeleton({ count = 12 }: { count?: number }) {
   return (
     <div className="grid grid-cols-1 gap-1.5 xl:grid-cols-2" aria-hidden>
-      {Array.from({ length: 12 }, (_, i) => (
+      {Array.from({ length: count }, (_, i) => (
         <div key={i} className="flex h-14 items-center gap-3 rounded-card bg-panel px-2.5">
           <span className="size-9 animate-pulse rounded-full bg-hover" />
           <span className="flex-1">

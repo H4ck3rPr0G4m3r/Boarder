@@ -2,12 +2,12 @@ import { useMemo, useState } from "react";
 import { Check, MagnifyingGlass, Play, X } from "@phosphor-icons/react";
 import { api } from "../lib/api";
 import { dur, SOURCE_LABEL } from "../lib/format";
-import { attempt, useApp, useLiveBoard } from "../lib/store";
+import { NO_SOUNDS, attempt, useApp, useLiveBoard } from "../lib/store";
 import { Button, IconButton, Modal, TextInput } from "./ui";
 
 /** Adds library sounds that are not on the live board yet. */
 export function LibraryPicker({ onClose }: { onClose: () => void }) {
-  const sounds = useApp((s) => s.snap?.sounds ?? []);
+  const sounds = useApp((s) => s.snap?.sounds ?? NO_SOUNDS);
   const board = useLiveBoard();
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<string[]>([]);

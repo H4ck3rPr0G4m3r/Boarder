@@ -45,7 +45,9 @@ Keys are never committed.
 
 Data lives in `%APPDATA%\dev.boarder.app\` (`settings.json`, `library.json`, `boards.json`,
 and `sounds\`, every sound stored as 48 kHz 16-bit stereo WAV). Set `BOARDER_DATA_DIR` to
-run against a different folder (useful for testing).
+run against a different folder (useful for testing). Such a test run skips the
+single-instance check, so it can run next to an installed copy; give it its own WebView2
+profile too with `WEBVIEW2_USER_DATA_FOLDER`.
 
 ### Checks
 
