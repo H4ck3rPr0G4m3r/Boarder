@@ -328,6 +328,27 @@ pub async fn market_add(core: State<'_, CoreRef>, item: Item, board: Option<Stri
 // ---------------------------------------------------------------------------------------
 // Misc
 
+/// Waits for a mouse side button press (the settings page can't see those reliably).
+/// Ends early when the page stops listening (a keyboard key was chosen).
+#[tauri::command]
+pub async fn capture_side_button() -> Res<Option<String>> {
+    CAPTURE_CANCEL.store(false, std::sync::atomic::Ordering::Relaxed);
+    blocking(|| {
+        Ok(boarder_engine::keys::capture_side_button(std::time::Duration::from_secs(10), || {
+            CAPTURE_CANCEL.load(std::sync::atomic::Ordering::Relaxed)
+        })
+        .map(str::to_string))
+    })
+    .await
+}
+
+static CAPTURE_CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[tauri::command]
+pub fn cancel_capture() {
+    CAPTURE_CANCEL.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 #[tauri::command]
 pub async fn list_running_apps() -> Res<Vec<crate::games::RunningApp>> {
     blocking(|| Ok(crate::games::running_apps())).await

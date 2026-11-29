@@ -212,6 +212,73 @@ pub fn send(hk: Hotkey, down: bool) {
     }
 }
 
+/// Whether a key or mouse button combination is physically held right now. Reading state
+/// (not injecting input) works in every game, including ones with kernel anti-cheat.
+pub fn is_down(hk: Hotkey) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    let held = |vk: u32| unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000 != 0;
+    let mods_ok = [(MOD_CONTROL.0, 0x11), (MOD_ALT.0, 0x12), (MOD_SHIFT.0, 0x10), (MOD_WIN.0, 0x5B)]
+        .into_iter()
+        .all(|(m, vk)| hk.modifiers & m == 0 || held(vk));
+    mods_ok && held(hk.vk)
+}
+
+// ---------------------------------------------------------------------------------------
+// Side-button capture. The web view uses the mouse back/forward buttons for navigation, so
+// the settings page can't rely on seeing them; a short-lived low-level mouse hook does.
+
+use std::sync::atomic::{AtomicU32, Ordering};
+static CAPTURED: AtomicU32 = AtomicU32::new(0);
+static CAPTURE_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+unsafe extern "system" fn side_button_hook(
+    code: i32,
+    wparam: windows::Win32::Foundation::WPARAM,
+    lparam: windows::Win32::Foundation::LPARAM,
+) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::UI::WindowsAndMessaging::{CallNextHookEx, LLMHF_INJECTED, MSLLHOOKSTRUCT, WM_XBUTTONDOWN};
+    if code >= 0 && wparam.0 as u32 == WM_XBUTTONDOWN {
+        let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
+        if info.flags & LLMHF_INJECTED == 0 {
+            let which = (info.mouseData >> 16) & 0xffff;
+            if which == 1 || which == 2 {
+                CAPTURED.store(which, Ordering::Relaxed);
+                // Swallow this press so the web view doesn't navigate back/forward.
+                return windows::Win32::Foundation::LRESULT(1);
+            }
+        }
+    }
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// Waits (up to `timeout`) for a physical side-button press: "Mouse4" (back) or "Mouse5"
+/// (forward). `cancel` returning true stops early (a keyboard key was chosen instead).
+pub fn capture_side_button(timeout: std::time::Duration, cancel: impl Fn() -> bool) -> Option<&'static str> {
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        MsgWaitForMultipleObjects, PM_REMOVE, QS_ALLINPUT, SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL,
+    };
+    let _one_at_a_time = CAPTURE_LOCK.lock();
+    CAPTURED.store(0, Ordering::Relaxed);
+    let start = std::time::Instant::now();
+    unsafe {
+        let module = GetModuleHandleW(None).ok().map(|m| m.into());
+        let hook = SetWindowsHookExW(WH_MOUSE_LL, Some(side_button_hook), module, 0).ok()?;
+        let mut msg = MSG::default();
+        // Low-level hooks run while this thread pumps messages.
+        while CAPTURED.load(Ordering::Relaxed) == 0 && start.elapsed() < timeout && !cancel() {
+            MsgWaitForMultipleObjects(None, false, 50, QS_ALLINPUT);
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {}
+        }
+        let _ = UnhookWindowsHookEx(hook);
+    }
+    match CAPTURED.swap(0, Ordering::Relaxed) {
+        1 => Some("Mouse4"),
+        2 => Some("Mouse5"),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

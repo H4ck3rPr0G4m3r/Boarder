@@ -145,6 +145,16 @@ impl Engine {
         self.shared.params.mic_muted.store(muted, Relaxed);
     }
 
+    /// Boarder's own push-to-talk: with the gate on, the mic only reaches the call while
+    /// [`Engine::set_mic_open`] says the key is held. Sounds are never gated.
+    pub fn set_mic_gate(&self, on: bool) {
+        self.shared.params.mic_gate.store(on, Relaxed);
+    }
+
+    pub fn set_mic_open(&self, open: bool) {
+        self.shared.params.mic_open.store(open, Relaxed);
+    }
+
     pub fn mic_muted(&self) -> bool {
         self.shared.params.mic_muted.load(Relaxed)
     }

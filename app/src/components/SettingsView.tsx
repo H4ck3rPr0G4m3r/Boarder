@@ -136,11 +136,30 @@ export function SettingsView() {
           </Row>
         </Section>
 
-        <Section title="Push-to-talk" sub="If Discord or the game uses push-to-talk, the cable only transmits while that key is held.">
-          <Row label="Hold my push-to-talk key while a sound plays">
-            <Toggle label="Push-to-talk helper" checked={s.ptt_enabled} onChange={(v) => save({ ptt_enabled: v })} />
+        <Section title="Push-to-talk" sub="With push-to-talk, the call only hears the cable while your key is held. Pick how Boarder handles that.">
+          <Row label="Use push-to-talk">
+            <Toggle label="Push-to-talk" checked={s.ptt_enabled} onChange={(v) => save({ ptt_enabled: v })} />
           </Row>
-          <Row label="Push-to-talk key" hint="Works with Discord. Some games with kernel anti-cheat ignore it; voice activation always works.">
+          <Row
+            label="How"
+            hint={
+              s.ptt_mode === "gate"
+                ? "Set Discord or the game (Valorant too) to open mic or voice activity. Boarder lets your mic through only while you hold the key; sounds always go through."
+                : "Boarder presses your push-to-talk key while a sound plays. Works with Discord. Valorant and other kernel anti-cheat games ignore it, so use the other option there."
+            }
+          >
+            <Select
+              label="Push-to-talk mode"
+              className="w-72"
+              value={s.ptt_mode ?? "press"}
+              onChange={(v) => save({ ptt_mode: v as "press" | "gate" })}
+              options={[
+                { value: "gate", label: "Boarder does push-to-talk (any game)" },
+                { value: "press", label: "Press my key while a sound plays" },
+              ]}
+            />
+          </Row>
+          <Row label="Push-to-talk key" hint="A keyboard key or a mouse side button. The same key you hold to talk.">
             <HotkeyInput
               label="Push-to-talk key"
               allowPlain

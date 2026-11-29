@@ -2,7 +2,7 @@
 //! Rust is the source of truth; the UI re-reads [`Core::snapshot`] whenever "changed" fires
 //! (the webview is destroyed on close, so it must be able to start from nothing).
 
-use crate::store::{self, Board, Boards, Library, Settings, Sound, Source};
+use crate::store::{self, Board, Boards, Library, PttMode, Settings, Sound, Source};
 use anyhow::{Context, Result, anyhow, bail};
 use boarder_engine::keys::{self, Hotkey, Hotkeys};
 use boarder_engine::mixer::{PREVIEW_KEY, RATE};
@@ -73,6 +73,7 @@ impl Core {
             crate::tray::refresh(&h);
         });
         engine.set_volumes(settings.mic_volume, settings.call_volume, settings.monitor_volume);
+        engine.set_mic_gate(gate_key(&settings).is_some());
 
         Ok(Self {
             handle,
@@ -121,8 +122,16 @@ impl Core {
             .spawn(move || {
                 let mut tick = 0u32;
                 loop {
-                    std::thread::sleep(Duration::from_millis(40));
+                    // 10 ms: the push-to-talk gate follows the held key with little delay.
+                    std::thread::sleep(Duration::from_millis(10));
                     tick = tick.wrapping_add(1);
+                    let gate = gate_key(&self.settings.lock());
+                    if let Some(hk) = gate {
+                        self.engine.set_mic_open(keys::is_down(hk));
+                    }
+                    if tick % 4 != 0 {
+                        continue;
+                    }
                     self.ptt_release_if_idle();
                     if self.window_open.load(Relaxed) {
                         let lv = self.engine.levels();
@@ -141,7 +150,7 @@ impl Core {
                             "levels",
                             json!({ "mic": lv.mic, "call": lv.call, "monitor": lv.monitor, "playing": playing }),
                         );
-                    } else if tick % 25 == 0 {
+                    } else if tick % 100 == 0 {
                         let _ = self.engine.levels(); // keep peak meters from holding stale values
                     }
                 }
@@ -218,13 +227,22 @@ impl Core {
         Ok(c)
     }
 
-    pub fn play(&self, id: &str) -> Result<()> {
+    pub fn play(&'static self, id: &str) -> Result<()> {
         let s = self.sound(id).ok_or_else(|| anyhow!("sound not found"))?;
         let clip = self.clip(&s)?;
         let key = key_of(&s.id);
         self.keynames.lock().insert(key, s.id.clone());
-        self.ptt_press();
-        self.engine.play(key, &clip, s.gain());
+        let gain = s.gain();
+        if self.ptt_press() {
+            // Push-to-talk was just pressed for us: give the voice app a moment to open the
+            // mic, or the start of short sounds is cut off.
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                self.engine.play(key, &clip, gain);
+            });
+        } else {
+            self.engine.play(key, &clip, gain);
+        }
         Ok(())
     }
 
@@ -552,7 +570,7 @@ impl Core {
         hk.set(binds);
     }
 
-    fn on_hotkey(&self, id: i32) {
+    fn on_hotkey(&'static self, id: i32) {
         let action = self.actions.lock().get(&id).cloned();
         match action {
             Some(Action::Sound(s)) => {
@@ -576,18 +594,21 @@ impl Core {
     // -----------------------------------------------------------------------------------
     // Push-to-talk helper
 
-    fn ptt_press(&self) {
+    /// Presses the push-to-talk key (Press mode). Returns true if it was just pressed.
+    fn ptt_press(&self) -> bool {
         *self.last_play.lock() = Instant::now();
         let (on, key) = {
             let s = self.settings.lock();
-            (s.ptt_enabled, s.ptt_key.clone())
+            (s.ptt_enabled && s.ptt_mode == PttMode::Press, s.ptt_key.clone())
         };
-        let Some(hk) = key.filter(|_| on).as_deref().and_then(Hotkey::parse) else { return };
+        let Some(hk) = key.filter(|_| on).as_deref().and_then(Hotkey::parse) else { return false };
         let mut held = self.ptt_held.lock();
         if held.is_none() {
             keys::send(hk, true);
             *held = Some(hk);
+            return true;
         }
+        false
     }
 
     fn ptt_release_if_idle(&self) {
@@ -626,9 +647,10 @@ impl Core {
             self.engine.set_routing(new.routing.clone());
         }
         self.engine.set_volumes(new.mic_volume, new.call_volume, new.monitor_volume);
-        if !new.ptt_enabled || new.ptt_key != old.ptt_key {
+        if !new.ptt_enabled || new.ptt_key != old.ptt_key || new.ptt_mode != old.ptt_mode {
             self.release_ptt();
         }
+        self.engine.set_mic_gate(gate_key(&new).is_some());
         if serde_json::to_value(&new.keys).ok() != serde_json::to_value(&old.keys).ok() {
             self.register_hotkeys();
         }
@@ -647,6 +669,12 @@ impl Core {
             .filter(|k| !k.trim().is_empty())
             .or_else(|| crate::market::BUILTIN_FREESOUND_KEY.map(str::to_string))
     }
+}
+
+/// The key that opens the mic, when Boarder does push-to-talk itself (Gate mode).
+fn gate_key(s: &Settings) -> Option<Hotkey> {
+    (s.ptt_enabled && s.ptt_mode == PttMode::Gate).then_some(())?;
+    s.ptt_key.as_deref().and_then(Hotkey::parse)
 }
 
 /// "alt+2" and "Alt+2" are the same key.

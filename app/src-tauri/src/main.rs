@@ -134,6 +134,8 @@ fn main() {
             commands::market_preview,
             commands::market_add,
             commands::list_running_apps,
+            commands::capture_side_button,
+            commands::cancel_capture,
             commands::open_url,
             commands::open_sounds_folder,
         ])

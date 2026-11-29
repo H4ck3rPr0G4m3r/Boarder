@@ -26,6 +26,9 @@ export type Settings = {
   monitor_volume: number;
   keys: GlobalKeys;
   ptt_enabled: boolean;
+  /** "press": Boarder presses your PTT key while a sound plays (Discord).
+   *  "gate": voice app on open mic; Boarder passes your mic only while you hold the key. */
+  ptt_mode: "press" | "gate";
   ptt_key: string | null;
   freesound_key: string | null;
   start_with_windows: boolean;
@@ -140,6 +143,8 @@ export const api = {
   marketAdd: (item: MarketItem, board: string | null) => invoke<Sound>("market_add", { item, board }),
 
   testCue: () => invoke<void>("test_cue"),
+  captureSideButton: () => invoke<string | null>("capture_side_button"),
+  cancelCapture: () => invoke<void>("cancel_capture"),
   runningApps: () => invoke<RunningApp[]>("list_running_apps"),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
   openSoundsFolder: () => invoke<void>("open_sounds_folder"),
