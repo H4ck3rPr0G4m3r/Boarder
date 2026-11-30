@@ -19,6 +19,8 @@ export type GlobalKeys = {
   mic_mute: string | null;
 };
 
+export type PttMode = "press" | "gate" | "queue";
+
 export type Settings = {
   routing: Routing;
   mic_volume: number;
@@ -27,8 +29,10 @@ export type Settings = {
   keys: GlobalKeys;
   ptt_enabled: boolean;
   /** "press": Boarder presses your PTT key while a sound plays (Discord).
-   *  "gate": voice app on open mic; Boarder passes your mic only while you hold the key. */
-  ptt_mode: "press" | "gate";
+   *  "gate": voice app on open mic; Boarder passes your mic only while you hold the key.
+   *  "queue": voice app keeps its own PTT; a sound key queues the sound and your next
+   *  press of the PTT key plays it. */
+  ptt_mode: PttMode;
   ptt_key: string | null;
   freesound_key: string | null;
   start_with_windows: boolean;
@@ -62,6 +66,8 @@ export type Snapshot = {
   status: Status;
   conflicts: string[];
   micMuted: boolean;
+  /** Queue mode: sound ids waiting for the next push-to-talk press, oldest first. */
+  queued: string[];
   builtinFreesound: boolean;
   version: string;
 };

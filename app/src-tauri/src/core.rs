@@ -54,6 +54,8 @@ pub struct Core {
     /// Recently previewed market sounds (url, decoded audio).
     pub market_cache: Mutex<VecDeque<(String, std::sync::Arc<Vec<f32>>)>>,
     ptt_held: Mutex<Option<Hotkey>>,
+    /// Queue mode: sounds waiting for the next push-to-talk press, oldest first.
+    queue: Mutex<VecDeque<String>>,
     last_play: Mutex<Instant>,
     window_open: AtomicBool,
 }
@@ -91,6 +93,7 @@ impl Core {
             staging: Mutex::new(VecDeque::new()),
             market_cache: Mutex::new(VecDeque::new()),
             ptt_held: Mutex::new(None),
+            queue: Mutex::new(VecDeque::new()),
             last_play: Mutex::new(Instant::now()),
             window_open: AtomicBool::new(false),
             dir,
@@ -121,14 +124,24 @@ impl Core {
             .name("ptt+levels".into())
             .spawn(move || {
                 let mut tick = 0u32;
+                let mut queue_was_down = false;
                 loop {
                     // 10 ms: the push-to-talk gate follows the held key with little delay.
                     std::thread::sleep(Duration::from_millis(10));
                     tick = tick.wrapping_add(1);
-                    let gate = gate_key(&self.settings.lock());
+                    let (gate, queue) = {
+                        let s = self.settings.lock();
+                        (gate_key(&s), queue_key(&s))
+                    };
                     if let Some(hk) = gate {
                         self.engine.set_mic_open(keys::is_down(hk));
                     }
+                    // Queue mode: each new press of the push-to-talk key plays the next sound.
+                    let down = queue.is_some_and(keys::is_down);
+                    if down && !queue_was_down {
+                        self.play_queued();
+                    }
+                    queue_was_down = down;
                     if tick % 4 != 0 {
                         continue;
                     }
@@ -196,6 +209,7 @@ impl Core {
             "status": self.engine.status(),
             "conflicts": *self.conflicts.lock(),
             "micMuted": self.engine.mic_muted(),
+            "queued": *self.queue.lock(),
             "builtinFreesound": crate::market::BUILTIN_FREESOUND_KEY.is_some(),
             "version": self.handle.package_info().version.to_string(),
         })
@@ -227,14 +241,25 @@ impl Core {
         Ok(c)
     }
 
+    /// Plays a sound, or in queue mode holds it until the next push-to-talk press.
     pub fn play(&'static self, id: &str) -> Result<()> {
         let s = self.sound(id).ok_or_else(|| anyhow!("sound not found"))?;
-        let clip = self.clip(&s)?;
+        let queue = queue_key(&self.settings.lock());
+        match queue {
+            // Already talking: the voice app is sending, so play right away.
+            Some(hk) if !keys::is_down(hk) => self.enqueue(&s),
+            _ => self.play_now(&s, false),
+        }
+    }
+
+    /// `delay`: the push-to-talk key was just pressed, so the voice app is still opening the mic.
+    fn play_now(&'static self, s: &Sound, delay: bool) -> Result<()> {
+        let clip = self.clip(s)?;
         let key = key_of(&s.id);
         self.keynames.lock().insert(key, s.id.clone());
         let gain = s.gain();
-        if self.ptt_press() {
-            // Push-to-talk was just pressed for us: give the voice app a moment to open the
+        if self.ptt_press() || delay {
+            // Push-to-talk was just pressed: give the voice app a moment to open the
             // mic, or the start of short sounds is cut off.
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(100));
@@ -248,6 +273,61 @@ impl Core {
 
     pub fn stop(&self, id: &str) {
         self.engine.stop(key_of(id));
+    }
+
+    /// Stops every sound and empties the push-to-talk queue.
+    pub fn stop_all(&self) {
+        self.engine.stop_all();
+        self.clear_queue();
+    }
+
+    // -----------------------------------------------------------------------------------
+    // Push-to-talk queue
+
+    /// Pressing a queued sound again takes it back out.
+    fn enqueue(&self, s: &Sound) -> Result<()> {
+        self.clip(s)?; // decode now, so the push-to-talk press plays it at once
+        let key = self.settings.lock().ptt_key.clone().unwrap_or_default();
+        let msg = {
+            let mut q = self.queue.lock();
+            if let Some(i) = q.iter().position(|x| *x == s.id) {
+                q.remove(i);
+                format!("{} taken out of the queue", s.name)
+            } else if q.len() >= QUEUE_MAX {
+                format!("The queue is full ({QUEUE_MAX} sounds). Press {key} to play one.")
+            } else {
+                q.push_back(s.id.clone());
+                match q.len() {
+                    1 => format!("{} plays when you press {key}", s.name),
+                    n => format!("{} queued ({n} waiting)", s.name),
+                }
+            }
+        };
+        self.toast("queue", msg);
+        self.changed();
+        Ok(())
+    }
+
+    fn play_queued(&'static self) {
+        let Some(id) = self.queue.lock().pop_front() else { return };
+        if let Some(s) = self.sound(&id)
+            && let Err(e) = self.play_now(&s, true)
+        {
+            tracing::warn!("play queued: {e:#}");
+        }
+        self.changed();
+    }
+
+    fn clear_queue(&self) {
+        let had = {
+            let mut q = self.queue.lock();
+            let had = !q.is_empty();
+            q.clear();
+            had
+        };
+        if had {
+            self.changed();
+        }
     }
 
     /// Previews a stored sound (optionally another trim) on the monitor only.
@@ -361,6 +441,7 @@ impl Core {
             }
         }
         self.clips.lock().remove(id);
+        self.queue.lock().retain(|x| x != id);
         let _ = std::fs::remove_file(self.sound_path(&s));
         self.save_library()?;
         self.save_boards()?;
@@ -578,7 +659,7 @@ impl Core {
                     tracing::warn!("play: {e:#}");
                 }
             }
-            Some(Action::StopAll) => self.engine.stop_all(),
+            Some(Action::StopAll) => self.stop_all(),
             Some(Action::Next) => self.step_board(1),
             Some(Action::Prev) => self.step_board(-1),
             Some(Action::MicMute) => {
@@ -651,6 +732,9 @@ impl Core {
             self.release_ptt();
         }
         self.engine.set_mic_gate(gate_key(&new).is_some());
+        if queue_key(&new) != queue_key(&old) {
+            self.queue.lock().clear();
+        }
         if serde_json::to_value(&new.keys).ok() != serde_json::to_value(&old.keys).ok() {
             self.register_hotkeys();
         }
@@ -676,6 +760,15 @@ fn gate_key(s: &Settings) -> Option<Hotkey> {
     (s.ptt_enabled && s.ptt_mode == PttMode::Gate).then_some(())?;
     s.ptt_key.as_deref().and_then(Hotkey::parse)
 }
+
+/// The key that plays queued sounds (Queue mode).
+fn queue_key(s: &Settings) -> Option<Hotkey> {
+    (s.ptt_enabled && s.ptt_mode == PttMode::Queue).then_some(())?;
+    s.ptt_key.as_deref().and_then(Hotkey::parse)
+}
+
+/// The most sounds that can wait for push-to-talk at once.
+const QUEUE_MAX: usize = 8;
 
 /// "alt+2" and "Alt+2" are the same key.
 pub fn canonical_combo(combo: &str) -> String {

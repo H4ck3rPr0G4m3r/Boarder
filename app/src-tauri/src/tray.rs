@@ -43,7 +43,7 @@ pub fn build(app: &tauri::App) -> tauri::Result<()> {
             let id = ev.id.as_ref();
             match id {
                 "open" => crate::show_main(app),
-                "stop" => core.engine.stop_all(),
+                "stop" => core.stop_all(),
                 "mute" => {
                     core.engine.set_mic_muted(!core.engine.mic_muted());
                     core.changed();

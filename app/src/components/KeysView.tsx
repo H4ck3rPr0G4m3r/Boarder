@@ -4,7 +4,7 @@ import { api, type Board, type Sound } from "../lib/api";
 import { beginDrag, useDrag } from "../lib/drag";
 import { dur } from "../lib/format";
 import { MAIN_ROWS, bindableName, comboFor, layerOf, useKeyLabels, type KeyDef } from "../lib/keys";
-import { NO_SOUNDS, attempt, useApp, useLiveBoard, useSoundMap, type Layer } from "../lib/store";
+import { NO_SOUNDS, attempt, useApp, useLiveBoard, useQueuePos, useSoundMap, type Layer } from "../lib/store";
 import { BoardHeader } from "./PadsView";
 import { GameLinkDialog } from "./GameLinkDialog";
 import { SoundChooser } from "./SoundChooser";
@@ -199,6 +199,7 @@ function KeyCap({
   const sound = soundId ? sounds.get(soundId) : undefined;
   const progress = useApp((s) => (soundId ? s.playing[soundId] : undefined));
   const conflict = useApp((s) => (combo ? s.snap?.conflicts.includes(combo) : false));
+  const queuePos = useQueuePos(soundId);
   const over = useDrag((d) => !!combo && d.over === `key:${combo}`);
   const small = height < 44;
 
@@ -218,6 +219,7 @@ function KeyCap({
   }
 
   const playing = progress !== undefined;
+  const queued = queuePos > 0 && !playing;
   const shown = label || name || "";
   const display = shown.length === 1 ? shown.toUpperCase() : shown;
   return (
@@ -225,7 +227,11 @@ function KeyCap({
       role="button"
       tabIndex={0}
       data-drop={`key:${combo}`}
-      title={sound ? `${combo}: ${sound.name}${conflict ? " (another app already uses this key)" : ""}` : `${combo}: free`}
+      title={
+        sound
+          ? `${combo}: ${sound.name}${conflict ? " (another app already uses this key)" : ""}${queued ? " (waiting for push-to-talk)" : ""}`
+          : `${combo}: free`
+      }
       onClick={() => (sound ? attempt(api.play(sound.id)) : onChoose(combo))}
       onKeyDown={(e) => e.key === "Enter" && (sound ? attempt(api.play(sound.id)) : onChoose(combo))}
       onPointerDown={(e) => sound && beginDrag(e, { soundId: sound.id, label: sound.name })}
@@ -242,7 +248,7 @@ function KeyCap({
       }
       className={`cap group relative flex flex-col justify-between overflow-hidden px-1.5 py-1 transition-[transform,border-color,background-color] duration-100 active:translate-y-px ${
         sound ? "cap-bound" : "hover:bg-hover"
-      } ${conflict ? "!border-dashed !border-warn" : ""} ${playing ? "!border-accent" : ""} ${over ? "ring-2 ring-accent ring-offset-2 ring-offset-bg" : ""}`}
+      } ${conflict ? "!border-dashed !border-warn" : ""} ${playing ? "!border-accent" : ""} ${queued ? "!border-dashed !border-accent" : ""} ${over ? "ring-2 ring-accent ring-offset-2 ring-offset-bg" : ""}`}
       style={{ width, height }}
     >
       {playing && (
@@ -252,8 +258,12 @@ function KeyCap({
           style={{ transform: `scaleX(${progress})` }}
         />
       )}
-      <span className={`relative font-mono leading-none ${sound ? "text-muted" : "text-faint"}`} style={{ fontSize: small ? 9 : 10.5 }}>
+      <span
+        className={`relative flex justify-between font-mono leading-none ${sound ? "text-muted" : "text-faint"}`}
+        style={{ fontSize: small ? 9 : 10.5 }}
+      >
         {display}
+        {queued && <span className="text-accent tabular">{queuePos}</span>}
       </span>
       {sound ? (
         <span

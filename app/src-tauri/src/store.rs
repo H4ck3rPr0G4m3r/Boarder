@@ -36,6 +36,10 @@ pub enum PttMode {
     /// The voice app runs on open mic / voice activity; Boarder passes the real mic only
     /// while the key is physically held. Sounds always go through. Works in every game.
     Gate,
+    /// The voice app keeps its own push-to-talk. A sound key queues the sound; the next
+    /// physical press of the push-to-talk key plays it. Nothing is simulated, so it works in
+    /// every game.
+    Queue,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
