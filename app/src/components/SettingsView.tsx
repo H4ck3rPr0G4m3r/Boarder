@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowSquareOut, ArrowsClockwise, CheckCircle, FolderOpen, WarningCircle } from "@phosphor-icons/react";
-import { api, type DeviceList, type DeviceStatus, type Settings } from "../lib/api";
+import { api, type DeviceList, type DeviceStatus, type PttMode, type Settings } from "../lib/api";
 import { pct } from "../lib/format";
 import { attempt, useApp } from "../lib/store";
 import { Button, HotkeyInput, Meter, Select, Slider, TextInput, Toggle } from "./ui";
@@ -145,16 +145,19 @@ export function SettingsView() {
             hint={
               s.ptt_mode === "gate"
                 ? "Set Discord or the game (Valorant too) to open mic or voice activity. Boarder lets your mic through only while you hold the key; sounds always go through."
-                : "Boarder presses your push-to-talk key while a sound plays. Works with Discord. Valorant and other kernel anti-cheat games ignore it, so use the other option there."
+                : s.ptt_mode === "queue"
+                  ? "Keep push-to-talk in Discord or the game (Valorant too). A sound key queues the sound, and it plays the next time you press your push-to-talk key. Press a queued sound again to take it back out."
+                  : "Boarder presses your push-to-talk key while a sound plays. Works with Discord. Valorant and other kernel anti-cheat games ignore it, so use the other option there."
             }
           >
             <Select
               label="Push-to-talk mode"
               className="w-72"
               value={s.ptt_mode ?? "press"}
-              onChange={(v) => save({ ptt_mode: v as "press" | "gate" })}
+              onChange={(v) => save({ ptt_mode: v as PttMode })}
               options={[
                 { value: "gate", label: "Boarder does push-to-talk (any game)" },
+                { value: "queue", label: "Play on my next push-to-talk (any game)" },
                 { value: "press", label: "Press my key while a sound plays" },
               ]}
             />

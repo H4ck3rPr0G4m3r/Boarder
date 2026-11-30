@@ -15,7 +15,7 @@ import {
 import { api, type Board, type Sound } from "../lib/api";
 import { beginDrag, useDrag } from "../lib/drag";
 import { dur } from "../lib/format";
-import { attempt, useApp, useLiveBoard, useSoundMap } from "../lib/store";
+import { attempt, useApp, useLiveBoard, useQueuePos, useSoundMap } from "../lib/store";
 import { BindDialog } from "./BindDialog";
 import { GameLinkDialog } from "./GameLinkDialog";
 import { LibraryPicker } from "./LibraryPicker";
@@ -146,19 +146,25 @@ function Pad({ sound, index, combo, onMenu }: { sound: Sound; index: number; com
   const conflict = useApp((s) => (combo ? s.snap?.conflicts.includes(combo) : false));
   const over = useDrag((d) => d.over === `pad:${index}` && d.item?.soundId !== sound.id);
   const dragging = useDrag((d) => d.item?.soundId === sound.id && d.item.fromPad);
+  const queuePos = useQueuePos(sound.id);
   const playing = progress !== undefined;
+  const queued = queuePos > 0 && !playing;
   return (
     <div
       role="button"
       tabIndex={0}
       data-drop={`pad:${index}`}
-      aria-label={`Play ${sound.name}`}
+      aria-label={queued ? `${sound.name}, waiting for push-to-talk` : `Play ${sound.name}`}
       onClick={() => attempt(api.play(sound.id))}
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), attempt(api.play(sound.id)))}
       onContextMenu={onMenu}
       onPointerDown={(e) => beginDrag(e, { soundId: sound.id, label: sound.name, fromPad: true })}
       className={`group relative flex h-[88px] flex-col justify-between overflow-hidden rounded-card border p-3 text-left transition-[border-color,background-color,transform,opacity] duration-150 active:scale-[0.98] ${
-        playing ? "border-accent/70 bg-raised" : "border-line bg-raised hover:border-line-strong hover:bg-hover"
+        playing
+          ? "border-accent/70 bg-raised"
+          : queued
+            ? "border-dashed border-accent/70 bg-raised hover:bg-hover"
+            : "border-line bg-raised hover:border-line-strong hover:bg-hover"
       } ${over ? "ring-2 ring-accent ring-offset-2 ring-offset-bg" : ""} ${dragging ? "opacity-40" : ""}`}
     >
       <span
@@ -177,7 +183,13 @@ function Pad({ sound, index, combo, onMenu }: { sound: Sound; index: number; com
         ) : (
           <span className="text-[11px] text-faint opacity-0 transition-opacity group-hover:opacity-100">No key</span>
         )}
-        <span className="font-mono text-[11px] text-faint tabular">{dur(sound.end - sound.start)}</span>
+        {queued ? (
+          <span className="font-mono text-[11px] text-accent tabular" title="Plays on your next push-to-talk press">
+            {queuePos === 1 ? "next" : `#${queuePos}`}
+          </span>
+        ) : (
+          <span className="font-mono text-[11px] text-faint tabular">{dur(sound.end - sound.start)}</span>
+        )}
       </span>
     </div>
   );

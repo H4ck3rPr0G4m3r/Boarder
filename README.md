@@ -28,8 +28,9 @@ its microphone. The first-run guide walks through it:
 1. Pick your microphone, the cable, and your headphones.
 2. In Discord: Input Device = the cable, Noise Suppression = None (Krisp removes sound
    effects).
-3. Push-to-talk users: enable the helper in Settings so Boarder holds your PTT key while a
-   sound plays.
+3. Push-to-talk users: pick a mode in Settings. Boarder can hold your PTT key while a sound
+   plays (Discord), do push-to-talk itself (voice app on open mic), or queue sounds: a sound
+   key queues the sound and your next press of the PTT key plays it (works in any game).
 
 ## Building
 

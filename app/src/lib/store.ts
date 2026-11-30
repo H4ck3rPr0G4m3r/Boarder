@@ -4,7 +4,7 @@ import { api, errorText, type Board, type Snapshot, type Sound, type Staged, typ
 export type View = "pads" | "keys" | "market" | "settings";
 export type Layer = "Plain" | "Ctrl" | "Alt" | "Shift";
 
-export type Toast = { id: number; kind: "info" | "error" | "board" | "mic" | "ok"; text: string };
+export type Toast = { id: number; kind: "info" | "error" | "board" | "mic" | "ok" | "queue"; text: string };
 
 export type Editor =
   | { mode: "edit"; soundId: string }
@@ -136,6 +136,10 @@ function patchImport(p: Partial<Extract<Editor, { mode: "import" }>>) {
 // ---- selectors ---------------------------------------------------------------------------
 
 export const useSnap = () => useApp((s) => s.snap);
+
+/** 1-based place in the push-to-talk queue, or 0 when the sound isn't waiting. */
+export const useQueuePos = (id: string | undefined) =>
+  useApp((s) => (id ? (s.snap?.queued?.indexOf(id) ?? -1) + 1 : 0));
 
 export function useLiveBoard(): Board | null {
   return useApp((s) => s.snap?.boards.find((b) => b.id === s.snap?.live) ?? s.snap?.boards[0] ?? null);

@@ -62,7 +62,7 @@ pub fn stop(core: State<CoreRef>, id: String) {
 
 #[tauri::command]
 pub fn stop_all(core: State<CoreRef>) {
-    core.0.engine.stop_all();
+    core.0.stop_all();
 }
 
 /// The board-switch blip, on the headphones (setup: "does my monitor work?").

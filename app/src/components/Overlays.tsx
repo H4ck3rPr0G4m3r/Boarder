@@ -1,4 +1,4 @@
-import { CheckCircle, GameController, Info, MicrophoneSlash, WarningCircle, FileArrowDown } from "@phosphor-icons/react";
+import { CheckCircle, GameController, HourglassSimple, Info, MicrophoneSlash, WarningCircle, FileArrowDown } from "@phosphor-icons/react";
 import { useDrag } from "../lib/drag";
 import { useApp } from "../lib/store";
 
@@ -22,6 +22,8 @@ export function Toasts() {
               <GameController size={16} className="text-accent" />
             ) : t.kind === "mic" ? (
               <MicrophoneSlash size={16} className="text-muted" />
+            ) : t.kind === "queue" ? (
+              <HourglassSimple size={16} className="text-accent" />
             ) : t.kind === "ok" ? (
               <CheckCircle size={16} weight="fill" className="text-accent" />
             ) : (
