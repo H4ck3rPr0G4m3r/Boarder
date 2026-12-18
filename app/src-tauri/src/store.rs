@@ -179,19 +179,28 @@ pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
     match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
             tracing::error!("{} is unreadable ({e}); keeping a backup and starting fresh", path.display());
-            let _ = std::fs::copy(path, path.with_extension("json.bad"));
+            let _ = std::fs::copy(path, path.with_extension(format!("json.bad-{}", now_secs())));
             T::default()
         }),
         Err(_) => T::default(),
     }
 }
 
+/// Saves are serialized so two threads never write the same temp file at once.
+static SAVE_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 pub fn save<T: Serialize>(path: &Path, value: &T) -> anyhow::Result<()> {
+    use std::io::Write;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
+    let bytes = serde_json::to_vec_pretty(value)?;
+    let _guard = SAVE_LOCK.lock();
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(value)?)?;
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(&bytes)?;
+    f.sync_all()?;
+    drop(f);
     std::fs::rename(&tmp, path)?;
     Ok(())
 }
@@ -215,4 +224,31 @@ pub fn clean_name(s: &str) -> String {
     let s = s.trim();
     let s: String = s.chars().take(48).collect();
     if s.is_empty() { "Untitled".into() } else { s }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concurrent_saves_stay_valid() {
+        let dir = std::env::temp_dir().join(format!("boarder-save-{}", new_id()));
+        let path = dir.join("boards.json");
+        let handles: Vec<_> = (0..8)
+            .map(|t| {
+                let p = path.clone();
+                std::thread::spawn(move || {
+                    for i in 0..25 {
+                        save(&p, &vec![t; i + 1]).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+        let v: Vec<i32> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(!v.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
