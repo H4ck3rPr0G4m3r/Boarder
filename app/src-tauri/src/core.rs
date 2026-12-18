@@ -725,7 +725,10 @@ impl Core {
                 bail!("{k} can't be used as the push-to-talk key");
             }
         }
-        if new.ptt_enabled && (new.ptt_key != old.ptt_key || !old.ptt_enabled || serde_json::to_value(&new.keys).ok() != serde_json::to_value(&old.keys).ok()) {
+        let ptt_touched = new.ptt_key != old.ptt_key
+            || !old.ptt_enabled
+            || serde_json::to_value(&new.keys).ok() != serde_json::to_value(&old.keys).ok();
+        if let (true, true) = (new.ptt_enabled, ptt_touched) {
             if let Some(k) = new.ptt_key.as_deref() {
                 let globals = [&new.keys.stop_all, &new.keys.next_board, &new.keys.prev_board, &new.keys.mic_mute];
                 if globals.into_iter().flatten().any(|g| same_key(g, k)) {
@@ -829,8 +832,7 @@ mod tests {
 
     #[test]
     fn ptt_collision() {
-        let mut s = Settings::default();
-        s.ptt_key = Some("F9".into());
+        let mut s = Settings { ptt_key: Some("F9".into()), ..Default::default() };
         assert!(!ptt_collides(&s, "F9"), "disabled PTT reserves nothing");
         s.ptt_enabled = true;
         assert!(ptt_collides(&s, "f9"));
