@@ -44,6 +44,15 @@ pub fn client() -> reqwest::Client {
         .user_agent(concat!("Boarder/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(15))
         .connect_timeout(Duration::from_secs(8))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 {
+                attempt.error("too many redirects")
+            } else if host_allowed(attempt.url()) {
+                attempt.follow()
+            } else {
+                attempt.error("redirected to an unexpected address")
+            }
+        }))
         .build()
         .expect("http client")
 }
@@ -321,13 +330,17 @@ fn license_name(url: &str) -> String {
     }
 }
 
+/// True for https URLs on an allowed host: exact match or a real subdomain.
+fn host_allowed(u: &reqwest::Url) -> bool {
+    let host = u.host_str().unwrap_or_default();
+    u.scheme() == "https"
+        && ["myinstants.com", "freesound.org"].iter().any(|h| host == *h || host.ends_with(&format!(".{h}")))
+}
+
 /// Downloads a sound file (size-limited).
 pub async fn download(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
     let u = reqwest::Url::parse(url).map_err(|e| e.to_string())?;
-    let host = u.host_str().unwrap_or_default();
-    let allowed = ["myinstants.com", "freesound.org", "freesound.cdn"].iter().any(|h| host == *h || host.ends_with(&format!(".{h}")))
-        || host.contains("freesound");
-    if !allowed || u.scheme() != "https" {
+    if !host_allowed(&u) {
         return Err("refusing to download from an unexpected address".into());
     }
     let mut resp = client.get(u).send().await.map_err(http_error)?.error_for_status().map_err(http_error)?;
@@ -350,6 +363,18 @@ pub fn extension_of(url: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_allowlist_is_exact_or_subdomain() {
+        let ok = |u: &str| host_allowed(&reqwest::Url::parse(u).unwrap());
+        assert!(ok("https://www.myinstants.com/media/a.mp3"));
+        assert!(ok("https://cdn.freesound.org/previews/1.mp3"));
+        assert!(ok("https://freesound.org/x"));
+        assert!(!ok("https://evil-freesound.attacker.com/x"));
+        assert!(!ok("https://freesound.org.evil.com/x"));
+        assert!(!ok("https://notmyinstants.com/x"));
+        assert!(!ok("http://freesound.org/x"));
+    }
 
     #[test]
     fn parses_myinstants_markup() {
