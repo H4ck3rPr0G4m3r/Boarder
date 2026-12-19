@@ -311,6 +311,17 @@ impl MicReader {
 
     /// Adds the mic into `out` (stereo, 48 kHz).
     pub fn mix(&mut self, out: &mut [f32], gain: f32) {
+        // Oversized device blocks are processed in chunks that fit the scratch buffer.
+        let max = self.mono.len() * 2;
+        if max == 0 {
+            return;
+        }
+        for chunk in out.chunks_mut(max) {
+            self.mix_chunk(chunk, gain);
+        }
+    }
+
+    fn mix_chunk(&mut self, out: &mut [f32], gain: f32) {
         self.take_new_ring();
         let Some(ring) = &mut self.ring else { return };
         if ring.is_abandoned() && ring.slots() == 0 {
@@ -342,9 +353,6 @@ impl MicReader {
         let err = ((self.fill_avg - target) / target).clamp(-1.0, 4.0);
         self.rs.step = self.base_step * (1.0 + (err * 0.01).clamp(-0.005, 0.005));
 
-        if self.mono.len() < frames {
-            return; // cannot happen with sane device buffers; skip rather than allocate
-        }
         let mono = &mut self.mono[..frames];
         let underrun = &mut self.underrun;
         *underrun = false;

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
@@ -57,6 +57,8 @@ pub struct Core {
     /// Queue mode: sounds waiting for the next push-to-talk press, oldest first.
     queue: Mutex<VecDeque<String>>,
     last_play: Mutex<Instant>,
+    /// Bumped by stop_all so a delayed Press-mode play that lost the race is skipped.
+    stop_gen: AtomicU64,
     window_open: AtomicBool,
 }
 
@@ -95,6 +97,7 @@ impl Core {
             ptt_held: Mutex::new(None),
             queue: Mutex::new(VecDeque::new()),
             last_play: Mutex::new(Instant::now()),
+            stop_gen: AtomicU64::new(0),
             window_open: AtomicBool::new(false),
             dir,
         })
@@ -261,9 +264,12 @@ impl Core {
         if self.ptt_press() || delay {
             // Push-to-talk was just pressed: give the voice app a moment to open the
             // mic, or the start of short sounds is cut off.
+            let gen_at_press = self.stop_gen.load(Relaxed);
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(100));
-                self.engine.play(key, &clip, gain);
+                if self.stop_gen.load(Relaxed) == gen_at_press {
+                    self.engine.play(key, &clip, gain);
+                }
             });
         } else {
             self.engine.play(key, &clip, gain);
@@ -277,6 +283,7 @@ impl Core {
 
     /// Stops every sound and empties the push-to-talk queue.
     pub fn stop_all(&self) {
+        self.stop_gen.fetch_add(1, Relaxed);
         self.engine.stop_all();
         self.clear_queue();
     }

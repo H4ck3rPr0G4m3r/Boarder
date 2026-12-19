@@ -157,12 +157,13 @@ pub(crate) fn supervise(shared: Arc<Shared>, rx: Receiver<Msg>, mut routing: Rou
             }
             // Old stream first: its callback owns the old rings.
             slot.stream = None;
+            // The stream is gone: nothing can be playing, whatever happens next.
+            match slot.role {
+                Role::Call => reset_output(&shared.call_tx, &shared.call_playing),
+                Role::Monitor => reset_output(&shared.mon_tx, &shared.mon_playing),
+                Role::Mic => {}
+            }
             let new_status = if !wanted {
-                if slot.role == Role::Call {
-                    *shared.call_tx.lock() = None;
-                } else if slot.role == Role::Monitor {
-                    *shared.mon_tx.lock() = None;
-                }
                 DeviceStatus::default()
             } else {
                 slot.last_try = Some(Instant::now());
@@ -384,9 +385,32 @@ where
 }
 
 /// Sends a command to one output, if it is running.
+/// State reset for an output whose stream was dropped: forget the dead command ring and
+/// anything shown as playing, so a vanished device cannot leave sounds (or PTT) stuck.
+fn reset_output(tx: &parking_lot::Mutex<Option<rtrb::Producer<Cmd>>>, playing: &crate::mixer::Playing) {
+    *tx.lock() = None;
+    playing.clear();
+}
+
 pub(crate) fn send(slot: &parking_lot::Mutex<Option<rtrb::Producer<Cmd>>>, cmd: Cmd) -> bool {
     match slot.lock().as_mut() {
         Some(tx) => tx.push(cmd).is_ok(),
         None => false,
+    }
+}
+
+#[cfg(test)]
+mod reset_tests {
+    use super::*;
+
+    #[test]
+    fn lost_output_clears_tx_and_playing() {
+        let (tx, _rx) = rtrb::RingBuffer::<Cmd>::new(4);
+        let slot = parking_lot::Mutex::new(Some(tx));
+        let playing = crate::mixer::Playing::default();
+        reset_output(&slot, &playing);
+        assert!(slot.lock().is_none());
+        assert_eq!(playing.sounds(), 0);
+        assert!(!send(&slot, Cmd::StopAll));
     }
 }
