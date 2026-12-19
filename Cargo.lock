@@ -371,7 +371,7 @@ dependencies = [
 
 [[package]]
 name = "boarder"
-version = "0.1.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "boarder-engine",
@@ -393,7 +393,7 @@ dependencies = [
 
 [[package]]
 name = "boarder-engine"
-version = "0.1.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "cpal",
