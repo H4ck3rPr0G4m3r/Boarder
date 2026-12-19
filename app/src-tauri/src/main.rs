@@ -57,10 +57,40 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
+/// Debug builds log to stderr. Release builds have no console, so they log to a daily file
+/// under `<data dir>/logs` (the last 5 are kept). The guard must live until the process ends.
+fn init_logging(dir: &std::path::Path) {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+    if cfg!(debug_assertions) {
+        tracing_subscriber::fmt().with_env_filter(filter).init();
+        return;
+    }
+    let appender = tracing_appender::rolling::Builder::new()
+        .rotation(tracing_appender::rolling::Rotation::DAILY)
+        .filename_prefix("boarder")
+        .filename_suffix("log")
+        .max_log_files(5)
+        .build(dir.join("logs"));
+    match appender {
+        Ok(a) => {
+            let (writer, guard) = tracing_appender::non_blocking(a);
+            std::mem::forget(guard);
+            tracing_subscriber::fmt().with_env_filter(filter).with_ansi(false).with_writer(writer).init();
+        }
+        Err(_) => tracing_subscriber::fmt().with_env_filter(filter).init(),
+    }
+}
+
+/// Native error box, since the release app has no console.
+fn fatal_box(text: &str) {
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+    use windows::core::HSTRING;
+    unsafe {
+        MessageBoxW(None, &HSTRING::from(text), &HSTRING::from("Boarder"), MB_OK | MB_ICONERROR);
+    }
+}
+
 fn main() {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .init();
 
     // A test run (separate data folder) must not hand off to an installed copy that is
     // already running, so it skips the single-instance check.
@@ -82,7 +112,20 @@ fn main() {
                 Some(d) => std::path::PathBuf::from(d),
                 None => app.path().app_config_dir()?,
             };
-            let core: &'static core::Core = Box::leak(Box::new(core::Core::new(app.handle().clone(), dir)?));
+            init_logging(&dir);
+            tracing::info!("Boarder {} starting, data dir {}", env!("CARGO_PKG_VERSION"), dir.display());
+            let core = match core::Core::new(app.handle().clone(), dir.clone()) {
+                Ok(c) => c,
+                Err(e) => {
+                    tracing::error!("startup failed: {e:#}");
+                    fatal_box(&format!(
+                        "Boarder couldn't start:\n\n{e:#}\n\nLog files: {}",
+                        dir.join("logs").display()
+                    ));
+                    return Err(e.into());
+                }
+            };
+            let core: &'static core::Core = Box::leak(Box::new(core));
             app.manage(CoreRef(core));
             core.start_background();
             games::watch(move |exe| core.on_foreground(&exe));

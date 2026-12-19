@@ -538,6 +538,9 @@ impl Core {
         if taken && sound.is_some() {
             bail!("{combo} is already a global key (Settings)");
         }
+        if sound.is_some() && ptt_collides(&self.settings.lock(), combo) {
+            bail!("{combo} is the push-to-talk key");
+        }
         let canonical = canonical_combo(combo);
         self.board_update(board, |b| {
             b.keys.retain(|k, _| canonical_combo(k) != canonical);
@@ -729,6 +732,20 @@ impl Core {
                 bail!("{k} can't be used as the push-to-talk key");
             }
         }
+        let ptt_touched = new.ptt_key != old.ptt_key
+            || !old.ptt_enabled
+            || serde_json::to_value(&new.keys).ok() != serde_json::to_value(&old.keys).ok();
+        if let (true, true) = (new.ptt_enabled, ptt_touched) {
+            if let Some(k) = new.ptt_key.as_deref() {
+                let globals = [&new.keys.stop_all, &new.keys.next_board, &new.keys.prev_board, &new.keys.mic_mute];
+                if globals.into_iter().flatten().any(|g| same_key(g, k)) {
+                    bail!("{k} is already a global key; pick another push-to-talk key");
+                }
+                if self.boards.lock().boards.iter().any(|b| b.keys.keys().any(|bk| same_key(bk, k))) {
+                    bail!("{k} is bound to a sound; pick another push-to-talk key");
+                }
+            }
+        }
         *self.settings.lock() = new.clone();
         self.save_settings()?;
         if new.routing != old.routing {
@@ -760,6 +777,18 @@ impl Core {
             .filter(|k| !k.trim().is_empty())
             .or_else(|| crate::market::BUILTIN_FREESOUND_KEY.map(str::to_string))
     }
+}
+
+fn same_key(a: &str, b: &str) -> bool {
+    match (Hotkey::parse(a), Hotkey::parse(b)) {
+        (Some(x), Some(y)) => x == y,
+        _ => false,
+    }
+}
+
+/// True when `combo` is the active push-to-talk key (which must stay free for the voice app).
+fn ptt_collides(s: &Settings, combo: &str) -> bool {
+    s.ptt_enabled && s.ptt_key.as_deref().is_some_and(|k| same_key(k, combo))
 }
 
 /// The key that opens the mic, when Boarder does push-to-talk itself (Gate mode).
@@ -807,6 +836,17 @@ pub fn slice_secs(stereo: &[f32], a: f64, b: f64) -> &[f32] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ptt_collision() {
+        let mut s = Settings { ptt_key: Some("F9".into()), ..Default::default() };
+        assert!(!ptt_collides(&s, "F9"), "disabled PTT reserves nothing");
+        s.ptt_enabled = true;
+        assert!(ptt_collides(&s, "f9"));
+        assert!(!ptt_collides(&s, "Ctrl+F9"));
+        assert!(!ptt_collides(&s, "F8"));
+        assert!(same_key("Alt+2", "alt+2"));
+    }
 
     #[test]
     fn canonical() {
